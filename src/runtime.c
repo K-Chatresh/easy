@@ -287,6 +287,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int n) {
   c.hInstance = inst;
   c.hCursor = LoadCursor(0, IDC_ARROW);
   c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+  c.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1)); /* "app icon:", or none */
   c.lpfnWndProc = app_proc; c.lpszClassName = "ez_app"; RegisterClassA(&c);
   c.lpfnWndProc = ask_proc; c.lpszClassName = "ez_ask"; RegisterClassA(&c);
   app = CreateWindowA("ez_app", "", (ez_full ? WS_OVERLAPPEDWINDOW : WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_VISIBLE | WS_CLIPCHILDREN, S(100), S(100), S(600), S(420), 0, 0, inst, 0);

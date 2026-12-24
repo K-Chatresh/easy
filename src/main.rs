@@ -1,5 +1,6 @@
 //! easy: compiles Easy (.ez) to C, then to a native binary with the C optimizer.
-use std::{collections::HashSet, env, fs, process::{exit, Child, Command}, thread, time::{Duration, Instant}, path::PathBuf, collections::hash_map::DefaultHasher, hash::{Hash, Hasher}};
+use std::{collections::HashSet, env, fs, process::{exit, Child, Command}, thread, time::{Duration, Instant}, path::{Path, PathBuf}, collections::hash_map::DefaultHasher, hash::{Hash, Hasher}};
+use image::{codecs::ico::{IcoEncoder, IcoFrame}, imageops::FilterType};
 
 struct Button { label: String, x: i32, y: i32, z: i32, w: u32, h: u32, colour: String, shape: String, call: String, line: usize }
 struct Window { name: String, buttons: Vec<Button> }
@@ -104,10 +105,11 @@ fn action(s: &str, line: usize) -> R<Action> {
     else { return err(line, format!("I don't understand '{s}'")) })
 }
 
-fn parse(src: &str) -> R<(Vec<Window>, Vec<Func>, bool, bool, u32)> {
+fn parse(src: &str) -> R<(Vec<Window>, Vec<Func>, bool, bool, u32, Option<String>)> {
     let (mut windows, mut funcs): (Vec<Window>, Vec<Func>) = (vec![], vec![]);
     let (mut backend, mut failing, mut dpi, mut full) = (false, false, false, false);
     let mut background = 0xFFFFFF;
+    let (mut icon_on, mut icon_path) = (false, None::<String>);
     let mut in_block = false; // inside "one by one:" or "randomly:"
     for (i, raw) in src.lines().enumerate() {
         let (n, s) = (i + 1, raw.trim());
@@ -124,6 +126,16 @@ fn parse(src: &str) -> R<(Vec<Window>, Vec<Func>, bool, bool, u32)> {
         else if let Some(v) = s.strip_prefix("full screen:") {
             if !windows.is_empty() || !funcs.is_empty() { return err(n, "settings go at the top of the file") }
             full = match v.trim() { "enabled" => true, "disabled" => false, _ => return err(n, "use 'full screen: enabled' or 'full screen: disabled'") };
+        }
+        else if let Some(v) = s.strip_prefix("app icon enabled:") {
+            if !windows.is_empty() || !funcs.is_empty() { return err(n, "settings go at the top of the file") }
+            icon_on = match v.trim() { "yes" => true, "no" => false, _ => return err(n, "use 'app icon enabled: yes' or 'app icon enabled: no'") };
+        }
+        else if let Some(v) = s.strip_prefix("app icon:") {
+            if !windows.is_empty() || !funcs.is_empty() { return err(n, "settings go at the top of the file") }
+            let v = v.trim().trim_matches('"');
+            if v.is_empty() { return err(n, "give the path of an .ico file") }
+            icon_path = Some(v.to_string());
         }
         else if s == "[SETTINGS]" {}
         else if s == "[UI]" { backend = false }
@@ -168,7 +180,8 @@ fn parse(src: &str) -> R<(Vec<Window>, Vec<Func>, bool, bool, u32)> {
             }
         }
     }
-    Ok((windows, funcs, dpi, full, background))
+    if icon_on && icon_path.is_none() { return Err("'app icon enabled: yes' also needs 'app icon: <path to .ico>'".into()) }
+    Ok((windows, funcs, dpi, full, background, icon_path.filter(|_| icon_on)))
 }
 
 /// Catch mistakes at compile time, not while the user's app is running.
@@ -307,10 +320,54 @@ fn runtime() -> R<(PathBuf, PathBuf)> {
     Ok((dir, object))
 }
 
+/// Any common image becomes a square .ico holding the sizes Windows asks for.
+fn to_ico(data: &[u8]) -> image::ImageResult<Vec<u8>> {
+    if data.starts_with(&[0, 0, 1, 0]) { return Ok(data.to_vec()) } // already an icon
+    let picture = image::load_from_memory(data)?;
+    let mut frames = vec![];
+    for size in [16, 32, 48, 64, 128, 256] {
+        // keep the shape of the picture: pad with transparency instead of stretching
+        let small = picture.resize(size, size, FilterType::Lanczos3).to_rgba8();
+        let mut square = image::RgbaImage::new(size, size);
+        image::imageops::overlay(&mut square, &small, ((size - small.width()) / 2).into(), ((size - small.height()) / 2).into());
+        frames.push(IcoFrame::as_png(square.as_raw(), size, size, image::ExtendedColorType::Rgba8)?);
+    }
+    let mut ico = vec![];
+    IcoEncoder::new(&mut ico).encode_images(&frames)?;
+    Ok(ico)
+}
+
+/// Turns the picture into something the linker can put inside the program.
+/// The path is relative to the folder of the .ez file. The result is kept, so
+/// each picture is converted only once.
+fn icon_resource(stem: &str, icon: &str) -> R<PathBuf> {
+    let path = Path::new(stem).parent().unwrap_or(Path::new("")).join(icon);
+    let data = fs::read(&path).map_err(|e| format!("app icon {}: {e}", path.display()))?;
+    let mut hash = DefaultHasher::new();
+    (&data, bundled_zig()).hash(&mut hash);
+    let dir = env::temp_dir().join(format!("easy-icon-{:x}", hash.finish()));
+    let out = if bundled_zig().is_some() { "app.res" } else { "app_res.o" };
+    let done = dir.join(format!("done-{out}"));
+    if done.is_file() { return Ok(done) }
+    let ico = to_ico(&data).map_err(|e| format!("app icon {}: {e} (use png, jpg, bmp, gif, webp or ico)", path.display()))?;
+    let io = |e: std::io::Error| e.to_string();
+    fs::create_dir_all(&dir).map_err(io)?;
+    fs::write(dir.join("app.ico"), ico).map_err(io)?;
+    fs::write(dir.join("app.rc"), "1 ICON \"app.ico\"\n").map_err(io)?;
+    // Both tools run inside the folder, so spaces in the user's paths don't matter.
+    let mut tool = match bundled_zig() {
+        Some(zig) => { let mut t = Command::new(zig); t.args(["rc", "--", "app.rc", "app.res"]); t }
+        None => { let mut t = Command::new("windres"); t.args(["app.rc", "-O", "coff", "-o", "app_res.o"]); t }
+    };
+    run_compiler(tool.current_dir(&dir))?;
+    fs::rename(dir.join(out), &done).map_err(io)?; // only a finished file is reused
+    Ok(done)
+}
+
 /// Compiles the .ez source into the program at `exe`. Only the user's code is
 /// compiled here; `fast` skips optimizing it, for quick reloads.
 fn build(src: &str, stem: &str, exe: &str, dll: bool, fast: bool) -> R<()> {
-    let (ws, fs_, dpi, full, background) = parse(src)?;
+    let (ws, fs_, dpi, full, background, icon) = parse(src)?;
     check(&ws, &fs_)?;
     let c_path = format!("{stem}.c");
     fs::write(&c_path, emit(&ws, &fs_, dpi, full, background)).map_err(|e| e.to_string())?;
@@ -318,6 +375,7 @@ fn build(src: &str, stem: &str, exe: &str, dll: bool, fast: bool) -> R<()> {
     let mut cc = c_compiler();
     if dll { cc.arg("-shared"); }
     cc.arg(if fast { "-O0" } else { "-O2" }).arg("-I").arg(include).arg(&c_path).arg(object).args(["-o", exe]);
+    if let Some(icon) = icon.filter(|_| !dll) { cc.arg(icon_resource(stem, &icon)?); }
     if bundled_zig().is_some() { cc.args(["-s", "-Wl,--subsystem,windows"]); } else { cc.arg("-mwindows"); }
     run_compiler(cc.args(["-lgdi32", "-luser32", "-lshell32"]))
 }
@@ -334,7 +392,7 @@ fn watch(path: &str, stem: &str, exe: &str) -> R<()> {
     let note = format!("{temp}/reload");
     let state = format!("{temp}/state");
     let _ = fs::remove_dir_all(&temp); // left over from an earlier run
-    let (mut last, mut app, mut running) = (String::new(), None::<Child>, (false, false));
+    let (mut last, mut app, mut running) = (String::new(), None::<Child>, (false, false, None));
     let mut version = 0;
     println!("watching {path} (Ctrl+C to stop)");
     loop {
@@ -348,7 +406,7 @@ fn watch(path: &str, stem: &str, exe: &str) -> R<()> {
                 let timer = Instant::now();
                 let result = parse(&src).and_then(|p| {
                     fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
-                    let settings = (p.2, p.3);
+                    let settings = (p.2, p.3, p.5);
                     let alive = app.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
                     if alive && settings == running {
                         version += 1;

@@ -1,5 +1,7 @@
 dpi aware: yes
 full screen: enabled
+app icon enabled: yes
+app icon: pfp.png
 
 [UI]
 background colour:#ADC346
