@@ -1,4 +1,4 @@
-//! ezc: compiles Easy (.ez) to C, then to a native binary with the C optimizer.
+//! easy: compiles Easy (.ez) to C, then to a native binary with the C optimizer.
 use std::{collections::HashSet, env, fs, process::{exit, Child, Command}, thread, time::Duration};
 
 struct Button { label: String, x: i32, y: i32, z: i32, w: u32, h: u32, colour: String, shape: String, call: String, line: usize }
@@ -321,7 +321,7 @@ fn watch(path: &str, stem: &str, exe: &str) -> R<()> {
                     }
                     Ok(())
                 });
-                if let Err(e) = result { eprintln!("ezc error: {e}") }
+                if let Err(e) = result { eprintln!("easy error: {e}") }
                 last = src;
             }
         }
@@ -331,7 +331,7 @@ fn watch(path: &str, stem: &str, exe: &str) -> R<()> {
 
 fn run() -> R<()> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let Some(path) = args.iter().find(|p| p.ends_with(".ez")) else { return Err("usage: ezc <file.ez> [--watch]".into()) };
+    let Some(path) = args.iter().find(|p| p.ends_with(".ez")) else { return Err("usage: easy <file.ez> [--watch]".into()) };
     let stem = path.trim_end_matches(".ez");
     let exe = format!("{stem}{}", env::consts::EXE_SUFFIX);
     if args.iter().any(|a| a == "--watch") { return watch(path, stem, &exe) }
@@ -341,4 +341,4 @@ fn run() -> R<()> {
     Ok(())
 }
 
-fn main() { if let Err(e) = run() { eprintln!("ezc error: {e}"); exit(1) } }
+fn main() { if let Err(e) = run() { eprintln!("easy error: {e}"); exit(1) } }
