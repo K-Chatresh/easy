@@ -1,0 +1,104 @@
+// EASY (.ez) TEMPLATE: everything the language supports today.
+// Comments start with // and must be on their own line.
+
+// ---------- SETTINGS (top of the file, optional) ----------
+// yes / no : sharp text and shapes on scaled screens
+dpi aware: yes
+// enabled / disabled : maximize button, resizing, F11 full screen
+full screen: enabled
+
+[UI]
+// Starting colour, # plus 6 characters (0-9, A-F). Default is white.
+background colour:#FFFFFF
+start:
+
+// ---------- WINDOWS (pages) ----------
+// The first window is shown when the app starts.
+create a window named Home.
+ui function name: home_screen
+
+// ---------- BUTTONS ----------
+// (x, y, z): (0, 0) is the centre, +x right, +y up, higher z is on top.
+// named "..." is optional; without it the button is blank.
+// Shapes: pill, rounded, star, sharp
+at co-ordinates (+0, +100, +0) make a button named "Greet" with height:40px and width:150px with the colour:#3366FF and type of button:pill
+  when the button is clicked, activate the function greet in the backend
+at co-ordinates (+0, +40, +0) make a button named "Colours" with height:40px and width:150px with the colour:#FAC568 and type of button:rounded
+  when the button is clicked, activate the function take_turns in the backend
+at co-ordinates (+0, -20, +0) make a button named "Surprise" with height:40px and width:150px with the colour:#ADF456 and type of button:sharp
+  when the button is clicked, activate the function surprise in the backend
+at co-ordinates (+0, -100, +0) make a button named "Next" with height:80px and width:80px with the colour:#FF3333 and type of button:star
+  when the button is clicked, activate the function go_to_more in the backend
+end
+
+create a window named More.
+ui function name: more_screen
+at co-ordinates (+0, +50, +0) make a button named "Read names" with height:40px and width:150px with the colour:#3366FF and type of button:pill
+  when the button is clicked, activate the function read_names in the backend
+at co-ordinates (+0, +0, +0) make a button named "Website" with height:40px and width:150px with the colour:#3366FF and type of button:pill
+  when the button is clicked, activate the function website in the backend
+at co-ordinates (+0, -50, +0) make a button named "Back" with height:40px and width:150px with the colour:#888888 and type of button:pill
+  when the button is clicked, activate the function go_home in the backend
+at co-ordinates (+0, -100, +0) make a button named "Quit" with height:40px and width:150px with the colour:#FF3333 and type of button:pill
+  when the button is clicked, activate the function quit in the backend
+end
+
+[BACKEND]
+start:
+
+// ---------- VARIABLES, INPUT, OUTPUT, FILES, ERRORS ----------
+// Variables hold text. Join text and variables with +
+backend function name: greet
+variables: name
+when the function is activated,
+  ask name
+  say "Hello " + name
+  save name in "names.txt"
+once the request is done, deactivate this function
+// cause (the reason) only works inside this failure part
+if you have failed to satisfy the function, then:
+  say "Could not greet because " + cause
+end
+
+// ---------- TAKE TURNS (one line per click, in order) ----------
+backend function name: take_turns
+when the function is activated, apply one by one:
+  change colour to #000000
+  change colour to #FFFFFF
+end
+
+// ---------- RANDOM (one line per click, picked randomly) ----------
+backend function name: surprise
+when the function is activated, apply any one randomly:
+  change colour to #FF0000
+  change colour to #00FF00
+  change colour to #0000FF
+end
+// after "end", actions run on every click
+  say "Surprise!"
+
+// ---------- OTHER ACTIONS ----------
+backend function name: go_to_more
+when the function is activated,
+  open the window More
+
+backend function name: go_home
+when the function is activated,
+  open the window Home
+
+backend function name: read_names
+when the function is activated,
+  open the file "names.txt"
+if you have failed to satisfy the function, then:
+  say "No names saved yet: " + cause
+end
+
+backend function name: website
+when the function is activated,
+  open the link "https://github.com"
+
+backend function name: quit
+when the function is activated,
+  say "Bye!"
+  exit the app
+end

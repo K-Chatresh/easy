@@ -1,0 +1,52 @@
+dpi aware: yes
+full screen: enabled
+
+[UI]
+background colour:#ADC346
+start:
+create a window named Spooky if u can see this then your programming language called "easy" works yeahhh!!!.
+ui function name: home_screen
+at co-ordinates (-322, +250, +1) make a button named "Say hello" with height:40px and width:150px with the colour:#adf456 and type of button:pill
+  when the button is clicked, activate the function greet in the backend
+at co-ordinates (-200, -100, +0) make a button named "Quit" with height:80px and width:80px with the colour:#FF3333 and type of button:star
+  when the button is clicked, activate the function quit in the backend
+at co-ordinates (+200, +37, +45) make a button named "change colour" with height:80px and width:150px with the colour:#FAC568 and type of button:pill
+  when the button is clicked, activate the function change_background_colour_of_app in the backend
+end
+at co-ordinates (+150, +200, +70) make a button named "random colour" with height:80px and width:150px with the colour:#FAC568 and type of button:pill
+  when the button is clicked, activate the function random_colour in the backend
+end
+
+[BACKEND]
+start:
+backend function name: greet
+variables: name
+when the function is activated,
+  ask name
+  say "Hello "+  name
+  save name in "names.txt"
+once the request is done, deactivate this function
+if you have failed to satisfy the function, then:
+  say "Could not greet " + name + " because " + cause
+end
+
+backend function name: quit
+when the function is activated,
+  say "Bye!"
+  exit the app
+
+backend function name: change_background_colour_of_app
+when the function is activated, apply one by one:
+  change colour to #000000
+  change colour to #ADC346
+end
+
+backend function name: random_colour
+when the function is activated, apply any one randomly:
+  change colour to #000000
+  change colour to #FF0000
+  change colour to #0000FF
+  change colour to #cef123
+  change colour to #6f3bad
+  say "hehe this too works"
+end
