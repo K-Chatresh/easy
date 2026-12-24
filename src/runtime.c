@@ -5,8 +5,7 @@
 #include <string.h>
 #include <errno.h>
 
-typedef struct { const char *label, *shape; int x, y, z, w, h; COLORREF colour; void (*click)(void); } Button;
-typedef struct { const char *title; const Button *buttons; int count; } Window;
+#include "ez.h"
 
 static HWND app, box, field;
 static int current = 0, dpi = 96;
@@ -16,8 +15,36 @@ static HFONT font;
 static int S(int v) { return MulDiv(v, dpi, 96); }
 static BOOL CALLBACK set_font(HWND h, LPARAM f) { SendMessageA(h, WM_SETFONT, f, TRUE); return TRUE; }
 
-static void add(char *m, const char *s) { strncat(m, s, 4095 - strlen(m)); }
-static void say(const char *m) { MessageBoxA(app, m, "Easy", MB_OK); }
+void ez_add(char *m, const char *s) { strncat(m, s, 4095 - strlen(m)); }
+void ez_say(const char *m) { MessageBoxA(app, m, "Easy", MB_OK); }
+
+const char *ez_save(const char *path, const char *text) {
+  FILE *f = fopen(path, "a");
+  if (!f) return strerror(errno);
+  fprintf(f, "%s\n", text);
+  return fclose(f) ? strerror(errno) : 0;
+}
+
+const char *ez_show_file(const char *path) {
+  char m[4096];
+  FILE *f = fopen(path, "r");
+  if (!f) return strerror(errno);
+  m[fread(m, 1, 4095, f)] = 0;
+  fclose(f);
+  ez_say(m);
+  return 0;
+}
+
+int ez_open_link(const char *url) { return (INT_PTR)ShellExecuteA(0, "open", url, 0, 0, SW_SHOWNORMAL) > 32; }
+void ez_page(int page) { PostMessageA(app, WM_APP + 1, page, 0); }
+void ez_background(COLORREF colour) { SendMessageA(app, WM_APP + 2, colour, 0); }
+void ez_exit(void) { exit(0); }
+
+int ez_random(int choices) {
+  static int seeded;
+  if (!seeded) { srand(GetTickCount()); seeded = 1; }
+  return rand() % choices;
+}
 
 static LRESULT CALLBACK ask_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL)) { SetWindowLongPtrA(h, GWLP_USERDATA, LOWORD(wp) == IDOK ? 1 : 2); return 0; }
@@ -26,7 +53,7 @@ static LRESULT CALLBACK ask_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 /* Small input box. Returns 0 if the user cancels. */
-static int ask(const char *question, char *out) {
+int ez_ask(const char *question, char *out) {
   MSG msg;
   LONG_PTR answer = 0; /* 1 = OK, 2 = cancelled */
   box = CreateWindowA("ez_ask", "Easy", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, S(200), S(200), S(320), S(160), app, 0, 0, 0);
@@ -96,6 +123,22 @@ static int place(int room, int offset, int design, int size) {
 
 /* (0, 0) is the centre of the window, +y is up, higher z is drawn on top. */
 static void remember(void);
+
+/* On resize, move the buttons that already exist. All moves happen in one go. */
+static void layout(void) {
+  const Window *win = &live[current];
+  SIZE c = canvas();
+  RECT r;
+  HDWP moves = BeginDeferWindowPos(win->count);
+  GetClientRect(app, &r);
+  for (int i = 0; i < win->count && moves; i++) {
+    const Button *b = &win->buttons[i];
+    HWND h = GetDlgItem(app, 100 + i);
+    if (h) moves = DeferWindowPos(moves, h, 0, place(r.right, b->x, c.cx, S(b->w)), place(r.bottom, -b->y, c.cy, S(b->h)), 0, 0,
+                                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+  if (moves) EndDeferWindowPos(moves);
+}
 
 static void show(void) {
   const Window *win = &live[current];
@@ -199,7 +242,7 @@ static void reload(void) {
 static LRESULT CALLBACK app_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == WM_COMMAND && LOWORD(wp) >= 100) { PostMessageA(h, WM_APP, LOWORD(wp) - 100, 0); return 0; }
   /* Keep (0, 0) in the centre when the window changes size. */
-  if (msg == WM_SIZE && h == app && wp != SIZE_MINIMIZED) { show(); remember(); return 0; }
+  if (msg == WM_SIZE && h == app && wp != SIZE_MINIMIZED) { layout(); remember(); return 0; }
   if (msg == WM_EXITSIZEMOVE) { remember(); return 0; }
   if (msg == WM_APP) { if ((int)wp < live[current].count) live[current].buttons[wp].click(); return 0; }
   if (msg == WM_APP + 1) { if ((int)wp < pages) { current = (int)wp; show(); } return 0; }
@@ -234,7 +277,7 @@ static LRESULT CALLBACK app_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int n) {
   MSG msg;
   WNDCLASSA c = {0};
-  if (EZ_DPI) {
+  if (ez_dpi) {
     SetProcessDPIAware();
     HDC screen = GetDC(0);
     dpi = GetDeviceCaps(screen, LOGPIXELSX);
@@ -246,7 +289,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int n) {
   c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
   c.lpfnWndProc = app_proc; c.lpszClassName = "ez_app"; RegisterClassA(&c);
   c.lpfnWndProc = ask_proc; c.lpszClassName = "ez_ask"; RegisterClassA(&c);
-  app = CreateWindowA("ez_app", "", (EZ_FULL ? WS_OVERLAPPEDWINDOW : WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_VISIBLE, S(100), S(100), S(600), S(420), 0, 0, inst, 0);
+  app = CreateWindowA("ez_app", "", (ez_full ? WS_OVERLAPPEDWINDOW : WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_VISIBLE | WS_CLIPCHILDREN, S(100), S(100), S(600), S(420), 0, 0, inst, 0);
   live = windows;
   background = declared = start_background;
   pages = window_count;
@@ -258,9 +301,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int n) {
   }
   restore();
   show();
-  if (getenv("EZ_RELOAD")) SetTimer(app, 1, 200, 0);
+  if (getenv("EZ_RELOAD")) SetTimer(app, 1, 30, 0);
   while (GetMessageA(&msg, 0, 0, 0) > 0) {
-    if (EZ_FULL && msg.message == WM_KEYDOWN && (msg.wParam == VK_F11 || (msg.wParam == VK_ESCAPE && is_full))) { toggle_full(); continue; }
+    if (ez_full && msg.message == WM_KEYDOWN && (msg.wParam == VK_F11 || (msg.wParam == VK_ESCAPE && is_full))) { toggle_full(); continue; }
     TranslateMessage(&msg); DispatchMessageA(&msg); }
   return 0;
 }
