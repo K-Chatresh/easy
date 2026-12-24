@@ -1,0 +1,70 @@
+name: easy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the compiler
+        run: cargo build --release
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static # no extra DLLs for users
+
+      # Zig is the C compiler that ships with Easy, so users install nothing else.
+      - name: Assemble the download
+        shell: pwsh
+        run: |
+          pip install ziglang==0.17.1 --target pkg
+          if ($LASTEXITCODE -ne 0) { throw "could not fetch Zig" }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item pkg\ziglang dist\zig -Recurse
+          Copy-Item target\release\easy.exe, examples\template.ez dist
+
+      # Tested with dist\easy.exe, so the bundled Zig is what gets checked.
+      - name: Every example must compile
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem examples -Filter *.ez) {
+            .\dist\easy.exe $file.FullName --build
+            if ($LASTEXITCODE -ne 0) { throw "$($file.Name) failed to compile" }
+          }
+
+      - name: A broken program must be rejected
+        shell: pwsh
+        run: |
+          Set-Content bad.ez "this is not easy code"
+          .\dist\easy.exe bad.ez --build
+          if ($LASTEXITCODE -eq 0) { throw "bad.ez should not compile" }
+          exit 0
+
+      - name: Zip it
+        shell: pwsh
+        run: Compress-Archive -Path dist\* -DestinationPath easy-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-windows-x64
+          path: easy-windows-x64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: easy-windows-x64
+
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" easy-windows-x64.zip --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
